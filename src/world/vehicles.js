@@ -1047,7 +1047,12 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
       })
     }
     const restFor = m => m === 'break' ? coffee : m === 'tired' ? yard : null
-    const pick = () => jobP || all_[Math.floor(Math.random() * all_.length)]
+    // each truck has a tip of its own (v.home, an index into paths: the one fewest have when it is bought) and drives
+    // only there, but to a building site while there is a job. A path with a way home of its own (P.hem: on the E18 and
+    // its one-way ramps) is driven out and P.hem back; P.hem runs from home to the same end, so the trip back along it
+    // (dir -1) is the way home the right way round
+    const homeOf = () => { const n = all_.map((_, k) => list.filter(u => u.home === k).length); return n.indexOf(Math.min(...n)) }
+    const pick = v => jobP || all_[v?.home ?? 0]
     // how far two paths from home run together
     const shared = new Map()
     const prefix = (P, Q) => {
@@ -1087,11 +1092,11 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
       v.parked = false; v.wait = 0; v.pending = null
       if (v.tip) { v.tip = false; v.obj.userData.bed.rotation.z = 0 }
       if (v.s <= sh + .5) { if (v.dir > 0) v.P = Q; else turn(v, Q, v.s, 1) }
-      else { v.pending = Q; if (v.dir > 0) turn(v, v.P, v.s, -1, !!v.P.rest) }
+      else { v.pending = Q; if (v.dir > 0 && !v.P.hem) turn(v, v.P, v.s, -1, !!v.P.rest) }
     }
     // home: where to next (the kit: home with it, or off with it to the site, or to fetch it)
     function homeNext(v) {
-      let Q = v.pending || pick(); v.pending = null
+      let Q = v.pending || pick(v); v.pending = null
       if (kit?.v === v && kit.phase === 'home') endKit()
       else if (kit && !kit.v && mode === 'work' && !Q.rest) {
         if (kit.phase === 'wait' && Q === kit.P) Object.assign(kit, { v, phase: 'out', t: 0, born: worldT })
@@ -1200,10 +1205,10 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
       set(n) {
         n = Math.min(n, max)
         while (list.length < n) {
-          const obj = make(), P = pick()
+          const obj = make(), home = homeOf(), P = jobP || all_[home], dir = Math.random() < .5 ? 1 : -1, Q = dir < 0 && P.hem ? P.hem : P
           Object.assign(obj.userData, { kind, born: worldT })
           root.add(obj); all.push(obj)
-          list.push({ obj, P, s: Math.random() * P.len, dir: Math.random() < .5 ? 1 : -1, wait: 0, fresh: true })
+          list.push({ obj, P: Q, home, s: Math.random() * Q.len, dir, wait: 0, fresh: true })
         }
         while (list.length > n) { const v = list.pop(); root.remove(v.obj); all.splice(all.indexOf(v.obj), 1) }
       },
@@ -1212,7 +1217,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
         if (jobP && !still && (jobT -= dt) <= 0) {
           const done = jobP; jobP = null
           if (kit?.phase === 'wait') endKit(); else if (kit) kit.over = true
-          for (const v of list) if (v.P === done && v.dir > 0 && !v.turn && !v.parked && !v.stuck && v !== kit?.v) reroute(v, pick())
+          for (const v of list) if (v.P === done && v.dir > 0 && !v.turn && !v.parked && !v.stuck && v !== kit?.v) reroute(v, pick(v))
         }
         const k = 1 - Math.exp(-dt * 10)
         loading = null
@@ -1226,7 +1231,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
             // where to: coffee in the break (or a bay at home when tired), back to work after it
             if (!v.turn && !v.dockStage) {
               if (R?.length && !R.includes(v.P) && !R.includes(v.pending)) reroute(v, bay(v, R))
-              else if (mode === 'work' && (v.P.rest || v.pending?.rest) && !((v.leave -= dt) > 0)) reroute(v, pick())
+              else if (mode === 'work' && (v.P.rest || v.pending?.rest) && !((v.leave -= dt) > 0)) reroute(v, pick(v))
             }
             // at home and turning in to be loaded, or loading
             if (v.s === 0 && v.dir > 0 && !v.tip && (v.turn || v.wait > 0)) loading = { obj: o, f: v.turn ? 0 : clamp(1 - v.wait / LOADING, 0, 1) }
@@ -1313,7 +1318,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
                 v.s = P.len
                 if (P.rest) v.parked = true
                 else {
-                  hooks.onTrip(kind, o.position); turn(v, P, P.len, -1); v.wait = ud.load.visible ? TIP : dwell * .3; v.tip = ud.load.visible
+                  hooks.onTrip(kind, o.position); turn(v, P.hem ?? P, (P.hem ?? P).len, -1); v.wait = ud.load.visible ? TIP : dwell * .3; v.tip = ud.load.visible
                   // (towing the kit: it drops the trailer as it turns; come to fetch it: the excavator drives on)
                   if (kit?.v === v && kit.phase === 'out') Object.assign(kit, { phase: 'drop', t: 0, T: v.turn?.T ?? TURN, from: kitPose(trailer) })
                   else if (kit?.v === v && kit.phase === 'fetch') Object.assign(kit, { phase: 'load', t: 0 })

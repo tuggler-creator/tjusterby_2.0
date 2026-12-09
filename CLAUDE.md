@@ -53,7 +53,9 @@ Three layers, with data flowing one way:
      the rock crusher `p_kross`. A project with `dig` needs that many excavators before it can start (`digShort`): Östbanan,
      Tjusterby C, the double track, the airport stages and Googol's cooling water. The map shows them at `SITES.schakt`, in Box.
    - Dump trucks (`dumper`, Box Schakt): a project's `haul` is how many it needs, beside `dig` (`haulShort`). On the map
-     they drive out from Box along r0, each trip to a random one of `infra.routes.dumpers` (Borgå, Tjusterby, Sköldvik, Hindhår; `TIPS` in land.js, each spur off a road at a right angle):
+     they drive out from Box along r0, each to its own tip in `infra.routes.dumpers` (`v.home`, the one fewest have when it is bought: Sköldvik, Tjusterby, Borgå, Hindhår;
+     `TIPS` in land.js, each spur off a road at a right angle), each tip by a way of its own (Borgå and Hindhår on the E18; on one-way
+     ramps the way home is its own path, `P.hem`, running from home to the tip so it is driven back with dir -1):
      off the road along a dirt spur to a turning patch, where they tip onto a pile (`TIPS`, `tipEnd`, `TIP_PILE` in land.js,
      kept clear as pads; drawn in infra.js, the pile grey gravel while a väglag's order is being driven, `infra.tips`,
      `worldState().grus`), and back (`roam` in `vehicles.js`, `vehicles.dumpers`). Home is the loading spot in Box Schakt's yard (`SCHAKT_YARD`,

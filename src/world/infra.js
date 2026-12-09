@@ -1003,14 +1003,44 @@ export function buildRoads(L, scene) {
   const yardZ = p => { const [ox, oz] = SITES.schakt, c = Math.cos(SCHAKT_A), s = Math.sin(SCHAKT_A); return (p[0] - ox) * s + (p[1] - oz) * c }
   const yardOut = ['field', { pts: yardPts([Y.home, [Y.gate, 28]]) }, null, p => 1.6 * smooth(Y.home[1], Y.home[1] + 6, yardZ(p))]
   const fromYard = to => [yardOut, ['r0', gate, to, 1.3]]
-  // (each off the road along a dirt spur to its tip, TIPS in land.js: Borgå's off r0, Tjusterby's off Kungsvägen past
-  // the bus stop's bays, Sköldvik's off the Sköldvik road, Hindhår's off Hindhårsvägen)
-  const tipWay = k => ['field', TIPS[k][0], tipEnd(TIPS[k]), 0]
+  // (each off the road along a dirt spur to its tip, TIPS in land.js), each truck to one tip only (vehicles.js roam),
+  // and each tip by a way of its own, so they don't all crowd the old road:
+  //   Sköldvik: the old Helsinki road (r0) to Kullo and down the Sköldvik road (r2)
+  //   Tjusterby: r0 on to Tjusterby and up Kungsvägen (r1) past the bus stop
+  //   Borgå: on to the E18 at Kullo (ramp1), off it at Kungsporten (ramp6), Västra Mannerheimleden (r9) and r0 into Borgå;
+  //     home round Kungsporten's big roundabout, on to the E18 (ramp8) and off it at Kullo (ramp3)
+  //   Hindhår: the E18 likewise to Kungsporten, round both roundabouts on to Kungsvägen (r1) and Hindhårsvägen (r10); home
+  //     the same way back to the E18 and Kullo
+  // The ramps are one way, so those two have a way home of their own (P.hem): the trip home built as it is driven, then
+  // turned to run from home to the tip like the way out (vehicles.js drives it backwards)
+  const tipWay = k => ['field', TIPS[k][0], tipEnd(TIPS[k]), 0], tipBack = k => ['field', tipEnd(TIPS[k]), TIPS[k][0], 0]
+  const yardIn = ['field', { pts: yardPts([[Y.gate, 28], Y.home]) }, null, yardOut[3]]
+  const reversed = Q => {
+    const pts = []; for (let i = Q.n - 1; i >= 0; i--) pts.push([Q.x[i], Q.z[i]])
+    const P = new Path(pts, null), lane = Array.from(Q.lane).reverse()
+    for (let i = 0; i < Q.n; i++) P.y[i] = Q.y[Q.n - 1 - i]
+    P.lane = lane; P.laneAt = s => lane[P.index(s)]; P.ids = [...Q.ids].reverse()
+    return P
+  }
+  const r1r10 = meet(out.r1, out.r10)
   routes.dumpers = {
-    borga: route([...fromYard(TIPS.borga[0]), tipWay('borga')]),
-    tjusterby: route([...fromYard(r1Jn), ['r1', r1Jn, TIPS.tjusterby[0], 1.3], tipWay('tjusterby')]),
     skoldvik: route([...fromYard(r0r2), ['r2', r0r2, TIPS.skoldvik[0], 1.3], tipWay('skoldvik')]),
-    hindhar: route([...fromYard(r1Jn), ['r1', r1Jn, meet(out.r1, out.r10), 1.3], ['r10', meet(out.r1, out.r10), TIPS.hindhar[0], 1.3], tipWay('hindhar')]),
+    tjusterby: route([...fromYard(r1Jn), ['r1', r1Jn, TIPS.tjusterby[0], 1.3], tipWay('tjusterby')]),
+  }
+  if (R.ramp1 && R.ramp3 && R.ramp6 && R.ramp8 && kp) {
+    const r0r9 = meet(out.r0, out.r9), big = kp.at
+    const onE18 = [...fromYard(r0r2), ['r2', r0r2, R.ramp1.A, 1.3], ['ramp1', R.ramp1.A, R.ramp1.B, 0], ['e18', R.ramp1.B, R.ramp6.B, 4, RAMP_END, RAMP_END], ['ramp6', R.ramp6.B, R.ramp6.A, 0]]
+    const offE18 = [['ramp8', R.ramp8.A, R.ramp8.B, 0], ['e18', R.ramp8.B, R.ramp3.B, 4, RAMP_END, RAMP_END], ['ramp3', R.ramp3.B, R.ramp3.A, 0], ['r2', R.ramp3.A, r0r2, 1.3], ['r0', r0r2, gate, 1.3], yardIn]
+    const way = (there, back) => Object.assign(route(there), { e18: true, hem: Object.assign(reversed(route(back)), { e18: true }) })
+    routes.dumpers.borga = way(
+      [...onE18, ['r9', R.ramp6.A, r0r9, 1.3], ['r0', r0r9, TIPS.borga[0], 1.3], tipWay('borga')],
+      [tipBack('borga'), ['r0', TIPS.borga[0], r0r9, 1.3], ['r9', r0r9, big('r9'), 1.3], kp.ringB(big('r9'), big('ramp8')), ...offE18])
+    routes.dumpers.hindhar = way(
+      [...onE18, ['r9', R.ramp6.A, big('r9'), 1.3], ...kp.from('r9'), ['r1', kp.r1Ring, r1r10, 1.3], ['r10', r1r10, TIPS.hindhar[0], 1.3], tipWay('hindhar')],
+      [tipBack('hindhar'), ['r10', TIPS.hindhar[0], r1r10, 1.3], ['r1', r1r10, kp.r1Ring, 1.3], ...kp.to('ramp8'), ...offE18])
+  } else {
+    routes.dumpers.borga = route([...fromYard(TIPS.borga[0]), tipWay('borga')])
+    routes.dumpers.hindhar = route([...fromYard(r1Jn), ['r1', r1Jn, r1r10, 1.3], ['r10', r1r10, TIPS.hindhar[0], 1.3], tipWay('hindhar')])
   }
   // the drivers' rest without coffee (dumpState 'tired'): each parks in a bay of its own in the yard
   routes.yard = Array.from({ length: Y.bays }, (_, i) => {
@@ -1024,7 +1054,7 @@ export function buildRoads(L, scene) {
   const d0 = schaktAt(0, 0), d1 = schaktAt(1, 0)
   routes.dock = { s: Y.dock[1] - Y.home[1], at: schaktAt(...Y.dock[0]), dir: [d1[0] - d0[0], d1[1] - d0[1]] }
   // and after a big project is bought, to its building site for a while (vehicles.dumpers.job)
-  const toR1 = fromYard(r1Jn), r1r10 = meet(out.r1, out.r10)
+  const toR1 = fromYard(r1Jn)
   // (to the airport by r10, to the data centre along r1; off the road along their haul tracks, HAULS in land.js)
   const airAt = id => { const [off] = HAULS[id]; return route([...toR1, ['r1', r1Jn, r1r10, 1.3], ['r10', r1r10, off, 1.3], ['field', off, haulEnd(HAULS[id]), 0]]) }
   const tjC = route(fromYard(SITES.dumpSite))
@@ -1038,18 +1068,22 @@ export function buildRoads(L, scene) {
   // site, with two ruts (shown from when its project is bought: haulRoads)
   const dirtMat = new THREE.MeshStandardMaterial({ color: 0x8b7553, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   const rutMat = new THREE.MeshStandardMaterial({ color: 0x6c5a3f, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+  // (the ground's highest round (x, z): the terrain's triangles lie over the heights between its vertices, so a thing laid
+  // on the ground at a point's own height dips under it nearby)
+  const gndMax = (x, z, d = .8) => Math.max(...[[0, 0], [d, 0], [-d, 0], [0, d], [0, -d], [d * .7, d * .7], [-d * .7, -d * .7], [d * .7, -d * .7], [-d * .7, d * .7]].map(([u, v]) => Math.max(L.height(x + u, z + v), L.groundY ? L.groundY(x + u, z + v) : -Infinity)))
   const dirtRoad = (a, b) => {
-    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])), pts = Array.from({ length: n + 1 }, (_, i) => [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]).filter(p => L.roadD(p[0], p[1]) > -1), g = new THREE.Group()
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2), pts = Array.from({ length: n + 1 }, (_, i) => [lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]).filter(p => L.roadD(p[0], p[1]) > -1), g = new THREE.Group()
     if (pts.length < 2) return g
+    // (across it in a few strips, each vertex over the ground's highest near it)
     const band = (v0, v1, lift, mat) => {
-      const pos = [], idx = []
+      const pos = [], idx = [], cols = Math.max(1, Math.ceil((v1 - v0) / 1.3)), W = cols + 1
       pts.forEach((p, i) => {
         const q = pts[Math.min(pts.length - 1, i + 1)], o = pts[Math.max(0, i - 1)], l = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1, r = [-(q[1] - o[1]) / l, (q[0] - o[0]) / l]
-        for (const v of [v0, v1]) {
-          const x = p[0] + r[0] * v, z = p[1] + r[1] * v
-          pos.push(x, Math.max(L.height(x, z), L.groundY ? L.groundY(x, z) : -Infinity) + lift, z)
+        for (let c = 0; c <= cols; c++) {
+          const v = lerp(v0, v1, c / cols), x = p[0] + r[0] * v, z = p[1] + r[1] * v
+          pos.push(x, gndMax(x, z, .6) + lift, z)
         }
-        if (i) { const k = 2 * i; idx.push(k - 2, k - 1, k, k, k - 1, k + 1) }
+        if (i) for (let c = 0; c < cols; c++) { const k = W * i + c, j = k - W; idx.push(j, j + 1, k, k, j + 1, k + 1) }
       })
       const geo = new THREE.BufferGeometry()
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals()
@@ -1069,9 +1103,25 @@ export function buildRoads(L, scene) {
     const g = dirtRoad(a, tipEnd([a, b])), d = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
     g.visible = true
     // the turning patch: a round of dirt where the spur ends (threePoint swings about 3 either side)
-    const e = tipEnd([a, b]), patch = new THREE.Mesh(new THREE.CircleGeometry(6, 20), dirtMat)
-    patch.rotation.x = -Math.PI / 2; patch.position.set(e[0] + u[0] * 2, 0, e[1] + u[1] * 2)
-    patch.position.y = L.height(patch.position.x, patch.position.z) + .06; patch.receiveShadow = true; g.add(patch)
+    // (in rings, laid over the ground like the spur)
+    const e = tipEnd([a, b]), pc = [e[0] + u[0] * 2, e[1] + u[1] * 2], pg = new THREE.BufferGeometry()
+    {
+      const pos = [], idx = [], RINGS = 5, SEG = 28
+      pos.push(pc[0], gndMax(pc[0], pc[1], .6) + .06, pc[1])
+      for (let k = 1; k <= RINGS; k++) for (let j = 0; j < SEG; j++) {
+        const t = j / SEG * Math.PI * 2, x = pc[0] + Math.cos(t) * 6 * k / RINGS, z = pc[1] + Math.sin(t) * 6 * k / RINGS
+        pos.push(x, gndMax(x, z, .6) + .06, z)
+      }
+      for (let j = 0; j < SEG; j++) idx.push(0, 1 + (j + 1) % SEG, 1 + j)
+      for (let k = 1; k < RINGS; k++) for (let j = 0; j < SEG; j++) {
+        const a0 = 1 + (k - 1) * SEG + j, a1 = 1 + (k - 1) * SEG + (j + 1) % SEG, b0 = a0 + SEG, b1 = a1 + SEG
+        idx.push(a0, a1, b0, a1, b1, b0)
+      }
+      pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setIndex(idx); pg.computeVertexNormals()
+      // (facing up whichever way round the triangles came out)
+      if (pg.attributes.normal.getY(0) < 0) { const ix = pg.index.array; for (let t = 0; t < ix.length; t += 3) [ix[t + 1], ix[t + 2]] = [ix[t + 2], ix[t + 1]]; pg.computeVertexNormals() }
+    }
+    const patch = new THREE.Mesh(pg, dirtMat); patch.receiveShadow = true; g.add(patch)
     // the pile: a lumpy flattened mound and two smaller beside it
     const pile = new THREE.Group()
     for (const [ox, oz, r, h] of [[0, 0, 3, 1.7], [1.8, -1.6, 1.8, 1], [-1.9, 1.2, 1.6, .8]]) {
@@ -1083,7 +1133,7 @@ export function buildRoads(L, scene) {
       geo.computeVertexNormals()
       const m = new THREE.Mesh(geo, earthMat); m.position.set(ox, 0, oz); m.castShadow = m.receiveShadow = true; pile.add(m)
     }
-    pile.position.set(b[0], L.height(b[0], b[1]) - .15, b[1]); pile.rotation.y = Math.atan2(u[0], u[1])
+    pile.position.set(b[0], Math.min(...[[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([x, z]) => L.height(b[0] + x, b[1] + z))) - .15, b[1]); pile.rotation.y = Math.atan2(u[0], u[1])
     g.add(pile)
     return pile
   })

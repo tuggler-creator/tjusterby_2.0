@@ -20,8 +20,8 @@ export const SITES = {
   busA: [322, 182], busB: [614, 110], townhall: [600, 66], cathedral: [626, 80], manor: [288, 158],
   // Borgå station on Östbanan; its building faces the town to the north
   borgaSt: [700, 150],
-  // the big SKÖLDVIK OLJERAFFINADERI sign by the Sköldvik road
-  refSign: [214, 512],
+  // the big SKÖLDVIK OLJERAFFINADERI sign by the Sköldvik road, across it from the tip
+  refSign: [240, 510],
   // the bar at the end of the road into Hammars, facing barFace (where the road ends), and its big screen on the shore,
   // facing the bar (sites.js; both go under with Hammars, see flood.js)
   bar: [551.5, 287.3], barFace: [557.2, 281.4], barScreen: [564, 277],
