@@ -130,7 +130,28 @@ export const HAULS = {
 // on the road along a dirt spur to its end, where they turn round and tip onto the pile TIP_PILE further on (sites.js
 // tipPiles: brown earth, grey gravel while a väglag's order is being driven)
 export const TIP_PILE = 6.5
-export const TIPS = { borga: [[590, 128.8], [589, 114]], tjusterby: [[331, 181], [348, 183]], skoldvik: [[224, 499], [205, 498]] }
+// TIP_SPEC: [road, a point by it, a point on the side the spur goes off to, the spur's length with the pile]. The spur
+// leaves the road at a right angle from its edge: TIPS[k] = [where it leaves the road, the far end], worked out from the
+// shaped road (tipsOn, in buildLand); until then from the road as drawn in data.js, near enough for keeping it clear.
+// Borgå's off r0, Tjusterby's off Kungsvägen past the bus stop, Sköldvik's off the Sköldvik road, Hindhår's off
+// Hindhårsvägen (r10) west of the village, into the wood north of it
+export const TIP_SPEC = {
+  borga: ['r0', [590, 128.8], [589, 114], 15], tjusterby: ['r1', [331, 181], [348, 183], 17],
+  skoldvik: ['r2', [224, 499], [205, 498], 18], hindhar: ['r10', [143, 105], [143, 90], 16],
+}
+const spurOn = (line, w, [, at, to, len]) => {
+  let best = null
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], c = line[i + 1], dx = c[0] - a[0], dz = c[1] - a[1], l2 = dx * dx + dz * dz || 1
+    const t = clamp(((at[0] - a[0]) * dx + (at[1] - a[1]) * dz) / l2, 0, 1), q = [a[0] + dx * t, a[1] + dz * t], d = Math.hypot(at[0] - q[0], at[1] - q[1])
+    if (!best || d < best.d) best = { d, q, t: [dx / Math.sqrt(l2), dz / Math.sqrt(l2)] }
+  }
+  const { q, t } = best, side = Math.sign((to[0] - q[0]) * -t[1] + (to[1] - q[1]) * t[0]) || 1, n = [-t[1] * side, t[0] * side]
+  const A = [q[0] + n[0] * w / 2, q[1] + n[1] * w / 2]
+  return [A, [A[0] + n[0] * len, A[1] + n[1] * len]]
+}
+export const TIPS = Object.fromEntries(Object.entries(TIP_SPEC).map(([k, sp]) => [k, spurOn(ROADS[sp[0]], 5, sp)]))
+const tipsOn = roads => { for (const [k, sp] of Object.entries(TIP_SPEC)) { const r = roads.find(q => q.id === sp[0]); if (r) TIPS[k] = spurOn(r.line, r.w, sp) } }
 export const tipEnd = ([a, b]) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); return [lerp(b[0], a[0], TIP_PILE / d), lerp(b[1], a[1], TIP_PILE / d)] }
 export const haulEnd = ([a, b]) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); return [lerp(b[0], a[0], HAUL_SHORT / d), lerp(b[1], a[1], HAUL_SHORT / d)] }
 const AR = -AIR.a * Math.PI / 180
@@ -414,6 +435,7 @@ export function buildLand(M = MAIN) {
 
   // the roads: shaped into a network that meets cleanly (roadnet.js), levelled further down
   const net = shapeRoads(M), { roads, junctions, ramps, rampEnd, e18Line } = net
+  if (M.id === 'main') tipsOn(roads)
 
   const roadF = field(40)
   for (const r of roads) stamp(roadF, dense(r.line), 30, r.w / 2)
@@ -848,11 +870,19 @@ export function buildLand(M = MAIN) {
       return [lerp(A.p[0], B.p[0], f), lerp(A.p[1], B.p[1], f)]
     }
     // (x, z) in the stop's frame: how far along the road (u) and out to the right of it (v), from its nearest point
+    // (from the nearest point on the line between the road's points, not the nearest point itself: that one jumps from
+    // point to point where the road bends, and the bays' edges with it, in steps)
     const frame = (x, z) => {
-      let best = null, bd = 1e9
-      for (const n of near) { const d = (x - n.p[0]) ** 2 + (z - n.p[1]) ** 2; if (d < bd) { bd = d; best = n } }
-      const dx = x - best.p[0], dz = z - best.p[1]
-      return [best.u + dx * best.dir[0] + dz * best.dir[1], dx * -best.dir[1] + dz * best.dir[0]]
+      let best = null
+      for (let k = 0; k + 1 < near.length; k++) {
+        const A = near[k], B = near[k + 1], ex = B.p[0] - A.p[0], ez = B.p[1] - A.p[1], l2 = ex * ex + ez * ez || 1
+        const t = clamp(((x - A.p[0]) * ex + (z - A.p[1]) * ez) / l2, 0, 1), qx = A.p[0] + ex * t, qz = A.p[1] + ez * t, d = (x - qx) ** 2 + (z - qz) ** 2
+        if (!best || d < best.d) { const l = Math.sqrt(l2); best = { d, u: lerp(A.u, B.u, t), dir: [ex / l, ez / l], qx, qz, t, ex, ez, l2 } }
+      }
+      if (!best) { const n = near[0]; return [n.u + (x - n.p[0]) * n.dir[0] + (z - n.p[1]) * n.dir[1], (x - n.p[0]) * -n.dir[1] + (z - n.p[1]) * n.dir[0]] }
+      // (off either end of the line: on along it)
+      const dx = x - best.qx, dz = z - best.qz, along = dx * best.dir[0] + dz * best.dir[1]
+      return [best.u + along, dx * -best.dir[1] + dz * best.dir[0]]
     }
     const width = u => hw + BAY.W * (1 - smooth(BAY.L, BAY.L + BAY.T, Math.abs(u)))
     const bays = [1, -1].map(side => {

@@ -102,7 +102,7 @@ export async function createWorld(container, hooks, opts = {}) {
   if (L.map.air) plan.trees = plan.trees.filter(t => !HINDHAR_FOREST.some(P => inPoly(t.x, t.z, P)))
   buildTrees(L, plan, scene)
   // the forest round Hindhår; its part on the airport plot is felled by the first airport step (p_air0)
-  const airForest = L.map.air ? buildAirForest(L, scene, { u0: -AIR.len / 2 - 10, u1: AIR.len / 2 + 10, v0: -82, v1: 22, local: runwayLocal, at: fromRunway }, HINDHAR_FOREST) : null
+  const airForest = L.map.air ? buildAirForest(L, scene, { u0: -AIR.len / 2 - 10, u1: AIR.len / 2 + 10, v0: -82, v1: 22, local: runwayLocal, at: fromRunway }, HINDHAR_FOREST, plan.trees) : null
   let felling = null
   progress('Bygger Borgå…')
   await step()

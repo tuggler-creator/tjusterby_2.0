@@ -19,9 +19,23 @@ function swaying(mat) {
   return mat
 }
 
+// no two trees closer than TREE_GAP, trunk to trunk: room(x, z) tests a spot against those taken, take(t) takes one
+export const TREE_GAP = 3
+function spacing(gap = TREE_GAP) {
+  const grid = new Map(), key = (i, j) => i * 100003 + j
+  return {
+    room(x, z) {
+      const i = Math.floor(x / gap), j = Math.floor(z / gap)
+      for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const t of grid.get(key(a, b)) ?? []) if (Math.hypot(t.x - x, t.z - z) < gap) return false
+      return true
+    },
+    take(t) { const k = key(Math.floor(t.x / gap), Math.floor(t.z / gap)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); return t },
+  }
+}
+
 // Where the forests are (also used to darken the ground under them)
 export function planTrees(L) {
-  const r = rng(17), trees = [], clusters = []
+  const r = rng(17), trees = [], clusters = [], gap = spacing()
   // the signs stay in view: [x, z, radius] with no trees
   const clear = [...L.signs.map(g => [g.x, g.z, 10]), ...L.map.clear]
   const ok = (x, z) => x > BOARD.x0 + 3 && x < BOARD.x1 - 3 && z > BOARD.z0 + 3 && z < BOARD.z1 - 3 &&
@@ -31,7 +45,7 @@ export function planTrees(L) {
     const kind = isl ? (t < .6 ? 1 : 0) : t < .52 ? 0 : t < .74 ? 1 : 2 // 0 spruce, 1 pine, 2 birch
     const s = r.range(.75, 1.3), a = r() * 6.28
     // not in front of a sign (checked after the dice, so the rest of the forest stays where it was)
-    if (!clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr) && !(L.haulD(x, z) < 9)) trees.push({ x, z, kind, s, a })
+    if (!clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr) && !(L.haulD(x, z) < 9) && gap.room(x, z)) trees.push(gap.take({ x, z, kind, s, a }))
   }
   // forest wherever the real map has no farmland (and on the islands)
   for (let i = 0; i < 900; i++) {
@@ -71,8 +85,10 @@ const treeGeos = () => [
 // the first airport step (p_air0) fells it. setCut(p): p from 0 (standing) to 1 (all felled), each tree in turn tips over and
 // is gone, leaving a stump; the stumps and log piles stay until the earthworks (hide()).
 // polys: the whole forest round Hindhår; only the trees on the plot (plot.local gives runway coordinates) are felled.
-export function buildAirForest(L, scene, plot, polys) {
-  const r = rng(61), trees = []
+// others: the trees already planted round it, to keep clear of
+export function buildAirForest(L, scene, plot, polys, others = []) {
+  const r = rng(61), trees = [], gap = spacing()
+  for (const t of others) gap.take(t)
   const onPlot = (x, z) => { const [u, v] = plot.local(x, z); return u >= plot.u0 && u <= plot.u1 && v >= plot.v0 && v <= plot.v1 }
   const xs = polys.flat().map(p => p[0]), zs = polys.flat().map(p => p[1])
   for (let x0 = Math.min(...xs); x0 <= Math.max(...xs); x0 += 5.2) for (let z0 = Math.min(...zs); z0 <= Math.max(...zs); z0 += 5.2) {
@@ -82,7 +98,8 @@ export function buildAirForest(L, scene, plot, polys) {
     if (!p && (L.inField(x, z) || L.keepOut(x, z, 3) || L.railD(x, z) < 9 || L.riverD(x, z) < 8 || (L.builtUp(x, z) && !L.nearSite(x, z)))) continue
     const t = r(), kind = t < .55 ? 0 : t < .8 ? 1 : 2, [u] = plot.local(x, z)
     // order: when in the felling it falls (west to east across the plot); the rest never does
-    trees.push({ x, z, kind, s: r.range(.75, 1.25), a: r() * 6.3, fall: r() * 6.3, order: p ? (u - plot.u0) / (plot.u1 - plot.u0) * .7 + r() * .3 : 9, y: L.height(x, z) - .2 })
+    const t2 = { x, z, kind, s: r.range(.75, 1.25), a: r() * 6.3, fall: r() * 6.3, order: p ? (u - plot.u0) / (plot.u1 - plot.u0) * .7 + r() * .3 : 9, y: L.height(x, z) - .2 }
+    if (gap.room(x, z)) trees.push(gap.take(t2))
   }
   const geos = treeGeos(), pal = [[0x2c5a34, 0x24502d, 0x356a3c], [0x3b6b3a, 0x46773f, 0x355f33], [0x7fae4f, 0x8fbb5a, 0x6f9f45]]
   const trunkH = [1.6, 6.2, 3.8], trunkR = [.36, .3, .24]

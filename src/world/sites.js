@@ -908,9 +908,12 @@ export function busBays(L, st) {
     parts.push(drape(L, [-span - 4, span + 4, -span - 4, span + 4], 0x55595b, .5, .24, [(x, z) => [cx + x, cz + z], st.Q], b.shape))
     // the kerb: one smooth piece along the bay's edge, round the tapers: its height eased along it (the ground's, a
     // running mean), and its foot reaching down into the ground
-    const edge = u => { const w = st.hw + BAY.W * (1 - smooth(BAY.L, span, Math.abs(u))), p = st.at(u), q = st.at(u + .5), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, r = [-(q[1] - p[1]) / l * b.side, (q[0] - p[0]) / l * b.side]; return [p[0] + r[0] * (w + .2), p[1] + r[1] * (w + .2)] }
-    const E = [], ST = .5
+    // (the road's direction over a few units either side, and the line then eased: the road is a polyline, and its
+    // corners would otherwise show as steps in the kerb where the road bends)
+    const edge = u => { const w = st.hw + BAY.W * (1 - smooth(BAY.L, span, Math.abs(u))), p = st.at(u), a = st.at(u - 2.5), q = st.at(u + 2.5), l = Math.hypot(q[0] - a[0], q[1] - a[1]) || 1, r = [-(q[1] - a[1]) / l * b.side, (q[0] - a[0]) / l * b.side]; return [p[0] + r[0] * (w + .2), p[1] + r[1] * (w + .2)] }
+    let E = [], ST = .5
     for (let u = -span; u <= span + 1e-6; u += ST) E.push(edge(u))
+    for (let pass = 0; pass < 3; pass++) E = E.map((p, i) => { if (i < 2 || i > E.length - 3) return p; let x = 0, z = 0; for (let k = -2; k <= 2; k++) { x += E[i + k][0]; z += E[i + k][1] } return [x / 5, z / 5] })
     const gy = E.map(p => Math.max(L.height(...p), L.groundY ? L.groundY(...p) : -Infinity))
     const ys = gy.map((_, i) => { let t = 0, n = 0; for (let k = -4; k <= 4; k++) if (gy[i + k] !== undefined) { t += gy[i + k]; n++ } return Math.max(t / n, gy[i]) })
     const pos = [], idx = []

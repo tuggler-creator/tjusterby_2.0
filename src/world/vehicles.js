@@ -911,7 +911,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
         }
         if (gate && !still) for (const P of new Set(items.map(it => it.P))) queue(P, items.filter(it => it.P === P), 16, wb + 4)
         // in a one-at-a-time place: on its way in past zone, or not yet out past zoneEnd on the way back
-        const inZone = u => { const c = u.cur; return !!c && (c.P.zone != null && c.leg === 0 && c.s >= c.P.zone || c.P.zoneEnd != null && c.P === u.B && c.s <= c.P.zoneEnd) }
+        const inZone = u => { const c = u.cur; return !!c && (c.P.zone != null && c.s >= c.P.zone || c.P.zoneEnd != null && c.s <= c.P.zoneEnd) }
         for (const it of items) {
           const v = it.v
           // how fast its clock may run: slower as it closes on something in its way, a red light or a place taken
@@ -929,7 +929,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
               const d = gs - it.s
               if (d > -1 && d < 18 && cars.some(c => c.P && shown(c) && !(c.ghost > 0) && c.v > .5 && c.hx * fx + c.hz * fz < .7 && Math.hypot(c.x - gx, c.z - gz) < 16 && (gx - c.x) * c.hx + (gz - c.z) * c.hz > -1)) { const g = clamp((d - .3) / 12, 0, 1); if (g < f) { f = g; why = true } }
             }
-            if (it.P.zone != null && it.leg === 0) {
+            if (it.P.zone != null) {
               const d = it.P.zone - it.s
               if (d > -1 && d < 40 && list.some(u => u !== v && inZone(u))) { const g = clamp((d - .3) / 14, 0, 1); if (g < f) { f = g; why = true } }
             }
@@ -991,7 +991,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
           v.obj.scale.setScalar((age < .6 ? smooth(0, .6, age) : 1) * edge * baseOf(v.obj))
           if (stuckAt(v.obj, v)) continue
           // (the money for a trip: where it turns round, or for a line with stops, at each stop and where it turns round)
-          if (P.stops) { const k = st.stop != null ? leg * 10 + st.stop : st.unload != null || (leg === 1 && st.wait > 0 && st.s === 0) ? 99 : null; if (k != null && v.atStop !== k && v.atStop !== undefined && !still) hooks.onTrip(kind, v.obj.position); v.atStop = k }
+          if (P.stops) { const k = st.stop != null ? leg * 10 + st.stop : st.unload != null || (leg === (P.edgeOut ? 0 : 1) && st.wait > 0 && st.s === 0) ? 99 : null; if (k != null && v.atStop !== k && v.atStop !== undefined && !still) hooks.onTrip(kind, v.obj.position); v.atStop = k }
           else if (v.leg !== -1 && v.leg !== leg && !still) hooks.onTrip(kind, v.obj.position)
           v.leg = leg
         }
@@ -1406,7 +1406,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
   }
   // Lovisa's rubbish trucks: in from Borgå to tip at Valkom (infra.routes.sopbil); a while off the board between trips
   const sopbil = infra.routes.sopbil ? shuttle('sopbil', infra.routes.sopbil, () => MODELS.sopbil(), { speed: 20, dwell: 0, park: 12, wb: 6.6, max: 12 }, infra.routes.sopbilHem) : idle('sopbil')
-  const buses = infra.routes.buss ? shuttle('buss', infra.routes.buss, () => MODELS.buss(), { speed: 20, dwell: 4, park: 1.5, wb: 6.6, max: 8 }, infra.routes.bussHem) : idle('buss')
+  const buses = infra.routes.buss ? shuttle('buss', infra.routes.buss, () => MODELS.buss(), { speed: 20, dwell: 3, park: 6, wb: 6.6, max: 8 }, infra.routes.bussHem) : idle('buss')
 
   // ----- tractors working the fields around Tjusterby (or round the map's home) -----
   const [hx0, hz0] = L.map.home

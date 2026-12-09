@@ -53,7 +53,7 @@ Three layers, with data flowing one way:
      the rock crusher `p_kross`. A project with `dig` needs that many excavators before it can start (`digShort`): Östbanan,
      Tjusterby C, the double track, the airport stages and Googol's cooling water. The map shows them at `SITES.schakt`, in Box.
    - Dump trucks (`dumper`, Box Schakt): a project's `haul` is how many it needs, beside `dig` (`haulShort`). On the map
-     they drive out from Box along r0, each trip to a random one of `infra.routes.dumpers` (Borgå, Tjusterby, Sköldvik):
+     they drive out from Box along r0, each trip to a random one of `infra.routes.dumpers` (Borgå, Tjusterby, Sköldvik, Hindhår; `TIPS` in land.js, each spur off a road at a right angle):
      off the road along a dirt spur to a turning patch, where they tip onto a pile (`TIPS`, `tipEnd`, `TIP_PILE` in land.js,
      kept clear as pads; drawn in infra.js, the pile grey gravel while a väglag's order is being driven, `infra.tips`,
      `worldState().grus`), and back (`roam` in `vehicles.js`, `vehicles.dumpers`). Home is the loading spot in Box Schakt's yard (`SCHAKT_YARD`,
@@ -66,7 +66,8 @@ Three layers, with data flowing one way:
      trip goes to its building site instead (`infra.routes.jobs`, `dumpers.job`, from `api.project`); a 'field' piece
      in `route` is a straight haul track off the roads, to the airport and the data centre (`HAULS` in land.js): once its
      project is bought a dirt road lies along it (`infra.haulRoads`, from `worldState().done`), and the forest keeps clear of
-     the tracks from the start (`L.haulD`). The first truck to set out for a new job tows Box Schakt's low-loader with an
+     the tracks from the start (`L.haulD`). No two trees stand closer than `TREE_GAP` (3) trunk to trunk (`spacing` in nature.js,
+     the Hindhår forest included). The first truck to set out for a new job tows Box Schakt's low-loader with an
      excavator on it (the kit in `roam`, `MODELS.lowboy`/`MODELS.digger`): at the site the trailer is dropped beside the way,
      turned to face home, on whichever side is clear, and the excavator drives off it to work; when `JOB_TIME` is up the next
      truck to set out fetches it (the excavator drives back on while the truck turns round, the truck stops in front of the
@@ -88,8 +89,8 @@ Three layers, with data flowing one way:
      The model's tipper is its own group (`userData.bed`, hinged at its back) with the load in it (`userData.load`): a truck
      drives out loaded, turns round at the end (`turn`: a three-point turn, `threePoint`, where there is room for one, else a
      swing round), tips (`TIP`; its hazard lights and the roof beacon flash while it turns round loaded and tips,
-     `userData.hazard`, `addHazards`); one at a time at a tip: the next waits `TIPQ` short of the end with its hazards on
-     (`tipBusy`, `v.tipQ`) and drives home empty to load up (`LOADING`). It slows on
+     `userData.hazard`, `addHazards`); one at a time at a tip: the next waits on the road before the spur's turn-off (`qOf`), its hazards on,
+     until the one there is out of the spur, and queued ones go in turn (`tipBusy`, `v.tipQ`, `v.qAt`) and drives home empty to load up (`LOADING`). It slows on
      bends and keeps `GAP` behind the truck in front, and a route change mid-trip (`reroute`) turns it back to where the new
      path branches off (`prefix`): every path in `roam` starts at home.
      Coffee (`dumpState`, `S.dumpT`): after `DUMP_SHIFT` s of work the drivers stop ('tired', no dumper income) and park in
@@ -291,12 +292,13 @@ Bygg-Bosse and Motonet (towns.js `kungsporten`), and `updateCars` in
 (`junction`; one that has waited goes next), and queues at the blockade. Cars come and go only at the edge of the board, never in
 the middle of it; at night some fade out where they are (and back in by day), and so do those on a road that is closed. The
 lorries likewise leave and rejoin the board on the E18, to the north-east.
-The buses (`routes.buss` out, `bussHem` back, a shuttle with a back path) turn round at both ends of their line, never in a
-loop of their own: from Kungsvägen (r1) round the small Kungsporten roundabout, along the link (r24), all the way round the big
-one and back the same way (`kp`, `ringWay` in infra.js) and down r1
-past Tjusterby's stop, along the old Helsinki road (r0) to Borgå and up Lovisavägen (r4), left into Borgå busstation (`BUS_ST`,
-`SITES.busSt`, `busStAt` in land.js; drawn by `busStation` in sites.js), where they stand at the platform, drive on round to the
-right and out by the lot's far end (`BUS_ST.outt`; one at a time, `zone`/`zoneEnd`), and back the same way to where they set off, short of the small roundabout.
+The buses (`routes.buss` out, `bussHem` back: one line to each bus, in the order bought, `LINES` in infra.js) set off from
+Borgå busstation (`BUS_ST`, `SITES.busSt`, `busStAt` in land.js; drawn by `busStation` in sites.js), right out onto Lovisavägen
+(r4) into town and along the old Helsinki road (r0), and each drives out to a road that leaves the board (edgeOut) and back the
+same way (edgeIn), left into the station to its platform, where it stands (`park`) before the next trip (one at a time,
+`zone` on the way in, `zoneEnd` on the way out). The lines: Hagalund (r1 past Tjusterby's stop, r10), Helsingfors (the E18 west by
+Kungsporten's ramp8, home by ramp6), Mäntsälä (r6), Pellinge (r3), Kotka (the E18 north-east by ramp5, home by ramp7), Emsalö
+(r7), Box (r0 west) and Seitlax (r3, r16, r18). Roundabouts are driven as the cars do (`kp`, `ringWay` in infra.js).
 At Tjusterby's stop (`BUS_STOP` in land.js: a road and a point by it; `L.stops` shapes it: `at(u)` along the road, `frame`, and a
 bay on each side, one for each way, with its `shape` and shelter) the road is wider for a stretch (`BAY`): sites.js `busBays`
 lays the bays' asphalt with `drape`'s `shape` and a kerb behind, and puts a shelter behind each; `nearSite` and `B.occ` keep
