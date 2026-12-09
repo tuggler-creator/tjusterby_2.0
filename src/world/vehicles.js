@@ -795,6 +795,8 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
   const legit = b => { for (let i = 0; b && i < 12; i++) { if (b.root) return true; b = b.heldBy } return false }
   // a vehicle that has had to wait this long behind something that isn't held for good reason drives through it
   const PATIENT = 10
+  // how far the player's vehicles stop short of the one in front, bumper to bumper
+  const KEEP = 2.5
   // blocked(x, z): has this spot turned to paperclips? A vehicle that gets there is stuck for good, knocked askew
   let blocked = null, calm = false
   const stuckAt = (o, v) => {
@@ -932,9 +934,9 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
               if (d > -1 && d < 40 && list.some(u => u !== v && inZone(u))) { const g = clamp((d - .3) / 14, 0, 1); if (g < f) { f = g; why = true } }
             }
             if (!(v.ghost > 0)) {
-              const g = clamp((clearAhead(v.obj, half, v) - 5) / 10, 0, 1)
+              const g = clamp((clearAhead(v.obj, half, v) - KEEP) / 10, 0, 1)
               if (g < f) { f = g; why = false; by = block }
-              const g2 = clamp((pathClear(it.P, it.s, it.dir, half, v, 24, v.ov > .5 ? -1 : 1) - 5) / 10, 0, 1)
+              const g2 = clamp((pathClear(it.P, it.s, it.dir, half, v, 24, v.ov > .5 ? -1 : 1) - KEEP) / 10, 0, 1)
               if (g2 < f) { f = g2; why = false; by = pathBy }
             }
             // a bus at a stop pulls out only once the lane beside it and just ahead is clear (not what is behind it: the
@@ -1004,7 +1006,9 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
   // branches off if it must) and parks, and back to work afterwards. yard: likewise, bays at home, for 'tired' (without
   // them they stop where they are); from those they go home to load up before they set off.
   // onHome(v): called each time one is home. loading(): the one being loaded, { obj, f } (f: 0 to 1 through LOADING)
-  const TURN = 2.4, TIP = 3, LOADING = 3, GAP = 16, HOLD = 19, TIPQ = 26
+  // (DH: a dump truck's half length as drawn; GAP: how far apart two of them stop, centre to centre, KEEP bumper to
+  // bumper from anything else)
+  const DH = 5.2 * BIG_SIZE, TURN = 2.4, TIP = 3, LOADING = 3, GAP = 2 * DH + 4.4, HOLD = 19, TIPQ = 26
   function roam(kind, paths, make, { speed, dwell, wb, max, onHome, coffee = [], yard = [], kit: withKit = false, dock = null }) {
     wb *= BIG_SIZE
     const list = [], all_ = Object.values(paths)
@@ -1016,17 +1020,30 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
     // (home is taken: one being loaded, reversing in, or just leaving)
     const homeBusy = v => list.some(u => u !== v && !u.stuck && (u.dockStage === 3 || (!u.dockStage && !u.parked && !u.P.rest && (u.s === 0 || (u.dir > 0 && u.s < 13)))))
     let jobP = null, jobT = 0, mode = 'work', loading = null
-    // one at a time at a tip (where a path ends): another is turning round or tipping there, leaving it, or on its way
-    // in past the queueing point; the next waits TIPQ short of the end (v.tipQ)
-    const ends = new Map(), _e = [0, 0, 0]
+    // one at a time at a tip (where a path ends): the next waits short of it (v.tipQ, at qOf(P).q) until none is
+    // turning in, tipping, turning round or on its way out there, and queued ones go in the order they came (v.qAt).
+    // Where the path ends along a short dirt spur off the road, they wait on the road before the turn-off, so one never
+    // starts to turn in while another is in the spur (one lane), and one coming out must be clear of the turn-off
+    const ends = new Map(), _e = [0, 0, 0], quays = new Map()
+    let qN = 0
     const endOf = P => { if (!ends.has(P)) { P.side(P.len, 0, _e); ends.set(P, [_e[0], _e[2]]) } return ends.get(P) }
+    const qOf = P => {
+      if (!quays.has(P)) {
+        let i = P.n - 1; while (i > 0 && P.ids[i - 1] === 'field') i--
+        const spur = P.len - P.s[i], short = spur > .5 && spur < 40
+        const q = short ? Math.min(P.len - TIPQ, P.s[i] - 12) : P.len - TIPQ
+        quays.set(P, { q, inn: P.len - q, out: Math.max(18, short ? spur + DH + 3 : 0) })
+      }
+      return quays.get(P)
+    }
     const tipBusy = v => {
       const e = endOf(v.P)
       return list.some(u => {
         if (u === v || u.stuck || u.parked || u.P.rest || u.P.coffee) return false
-        const f = endOf(u.P), left = u.P.len - u.s
+        const f = endOf(u.P), left = u.P.len - u.s, Q = qOf(u.P)
         if (Math.hypot(f[0] - e[0], f[1] - e[1]) > 20) return false
-        return u.dir > 0 ? left < TIPQ + .5 && !u.tipQ : left < 18
+        if (u.tipQ) return u.qAt < (v.qAt ?? Infinity)
+        return u.dir > 0 ? left < Q.inn + .5 : left < Q.out
       })
     }
     const restFor = m => m === 'break' ? coffee : m === 'tired' ? yard : null
@@ -1254,8 +1271,8 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
               }
               // or anything else in its way (a car, a bus), and at a red light
               if (!(v.ghost > 0)) {
-                const g = clamp((clearAhead(o, 5.2, v, 20) - 5) / 8, 0, 1); if (g < follow) { follow = g; why = false; by = block }
-                const g2 = clamp((pathClear(P, v.s, v.dir, 5.2, v, 22, v.ov > .5 ? -1 : 1) - 5) / 8, 0, 1); if (g2 < follow) { follow = g2; why = false; by = pathBy }
+                const g = clamp((clearAhead(o, DH, v, 20) - KEEP) / 8, 0, 1); if (g < follow) { follow = g; why = false; by = block }
+                const g2 = clamp((pathClear(P, v.s, v.dir, DH, v, 22, v.ov > .5 ? -1 : 1) - KEEP) / 8, 0, 1); if (g2 < follow) { follow = g2; why = false; by = pathBy }
               }
               // (out passing it goes through a red light rather than stop in the other lane)
               if (!(v.ov > .05)) for (const X of lights.onPath(P)) {
@@ -1283,9 +1300,10 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
                 }
               } else {
                 const held = !docks && v.dir < 0 && v.s > HOLD - .01 && v.s + ds < HOLD && list.some(u => u !== v && !u.stuck && !u.parked && u.s < HOLD - 7)
-                // (the tip is taken: wait TIPQ short of it with the hazards on until it is free)
-                const qEnd = P.len - TIPQ
+                // (the tip is taken: wait short of it (qOf) with the hazards on until it is free)
+                const qEnd = qOf(P).q
                 v.tipQ = v.dir > 0 && !P.rest && !P.coffee && qEnd > 10 && v.s <= qEnd + .01 && v.s + ds > qEnd && tipBusy(v)
+                if (v.tipQ) v.qAt ??= qN++; else if (v.s > qEnd + .01 || v.dir < 0) v.qAt = undefined
                 v.s = held ? HOLD : v.tipQ ? qEnd : v.s + ds
                 if (v.tipQ) { v.root = v.legit = true; v.slow = 0 }
               }
