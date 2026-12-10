@@ -68,6 +68,10 @@ export const flashOf = v => v.flash > 0 && (v.flash % .5) < .25 ? 1 : 0
 // excavator and the tractors at BIG_SIZE of the models' own. Each model is scaled as a whole (o.base, the scale it has when
 // fully there: the fade in and out multiply it), so its own parts (trailer, tipper, lamps) keep their places on it
 export const CAR_SIZE = .8, BIG_SIZE = .7
+// a truck or bus waits at a red light this much further back than a car's stop line (lights.js stop, traffic.js BOX), so
+// one turning in from the road across can swing round its front (they cut the corner more than a car). (Not the cars as
+// well: stress-tested, their queues then spill back into the junctions behind on the old Helsinki road)
+const LIGHT_BACK = 2.5
 // the player's vehicles' collision boxes: [half length, half width] as the models are drawn (unscaled; all at BIG_SIZE
 // on the map), the cab and body, not the mirrors (vehicles.js movers, pathClear, the cars)
 const BOX = { lastbil: [6.05, 1.75], buss: [6.55, 1.45], dumper: [6.1, 1.75], sopbil: [6, 1.6], trailer: [5.6, 1.7], hax: [5.2, 1.5], ville: [1.93, .9] }
@@ -625,7 +629,8 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
   // stands at home (the start of path) before it sets off, if not dwell; half: half its length. A back path with
   // `unload` (seconds) starts where its path ends, turned round: there the vehicle unloads (its hose out, userData.hose)
   // and makes a three-point turn onto it. A path with `zone` (s) and its back with `zoneEnd` mark a place one vehicle at
-  // a time (a petrol station's forecourt): the next waits at zone until the one in it has left by zoneEnd.
+  // a time (a petrol station's forecourt): the next waits at zone until the one in it has left by zoneEnd. zoneRoom (1 if
+  // not given): how many may be in it at once (the next ones in follow the one ahead up to the stop).
   // Each keeps a clock of its own (see the blockade), which runs slow while it waits behind something in its way or at a
   // red light (lights.js), and fast again afterwards until it is back on time
   function turnRound(P, B, wb) {
@@ -715,7 +720,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
           if (it.moving && !still) {
             // (out passing, it goes through rather than stop in the other lane: passable keeps that from happening)
             if (!(v.ov > .05) && !(v.boss > 0)) for (const X of lights.onPath(it.P)) {
-              const d = (X.s - it.dir * (X.light.stop + half) - it.s) * it.dir
+              const d = (X.s - it.dir * (X.light.stop + LIGHT_BACK + half) - it.s) * it.dir
               if (d > -1 && d < 45 && lights.stop(X.light, X.phase(it.dir), d)) { const g = clamp((d - .3) / 16, 0, 1); if (g < f) { f = g; why = true; rs = 'light' } }
               else if (d > -1 && d < 30 && !roomPast(it.P, X, it.dir, half, v)) { const g = clamp((d - .3) / 16, 0, 1); if (g < f) { f = g; why = true; rs = 'box'; by = roomBy } }
             }
@@ -728,7 +733,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
             }
             if (it.P.zone != null) {
               const d = it.P.zone - it.s
-              if (d > -1 && d < 40 && list.some(u => u !== v && inZone(u))) { const g = clamp((d - .3) / 14, 0, 1); if (g < f) { f = g; why = true; rs = 'zone' } }
+              if (d > -1 && d < 40 && list.filter(u => u !== v && inZone(u)).length >= (it.P.zoneRoom ?? 1)) { const g = clamp((d - .3) / 14, 0, 1); if (g < f) { f = g; why = true; rs = 'zone' } }
             }
             // (at a roundabout: giving way to the ring; at a junction and off a ramp, to whoever has right of way)
             if (!(v.ov > .05)) { const g = ringYield(it.P, it.s, it.dir, half, v); if (g < f) { f = g; why = true; rs = 'ring' } }
@@ -825,7 +830,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
   // onHome(v): called each time one is home. loading(): the one being loaded, { obj, f } (f: 0 to 1 through LOADING)
   // (DH: a dump truck's half length as drawn; GAP: how far apart two of them stop, centre to centre, KEEP bumper to
   // bumper from anything else)
-  const DH = BOX.dumper[0] * BIG_SIZE, TURN = 2.4, TIP = 3, LOADING = 3, GAP = 2 * DH + 4.4, HOLD = 19, TIPQ = 26, SITE_LOAD = 7
+  const DH = BOX.dumper[0] * BIG_SIZE, PULL = 2.5, PULL_T = 2, TURN = 2.4, TIP = 3, LOADING = 3, GAP = 2 * DH + 4.4, HOLD = 19, TIPQ = 26, SITE_LOAD = 7
   function roam(kind, paths, make, { speed, dwell, wb, max, onHome, coffee = [], yard = [], kit: withKit = false, dock = null }) {
     wb *= BIG_SIZE
     const list = [], all_ = Object.values(paths)
@@ -910,7 +915,8 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
     }
     const rbackAt = (P, s) => { for (const q of rbacks(P)) if (s > q.a && s < q.b) return q; return null }
     const ringK = (P, s, dir) => { if (dir > 0) return 1; const q = rbackAt(P, s); return q ? q.k : 1 }
-    const target = (P, s, dir, m = 1) => {
+    // (off: further out to the side of its lane than that, pulled over onto the verge)
+    const target = (P, s, dir, m = 1, off = 0) => {
       const q = dir < 0 && rbackAt(P, s)
       if (q) {
         // (u: 1 at the piece's far end, where it comes back onto the ring, 0 where it leaves it)
@@ -920,7 +926,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
         dummy.rotation.set(0, Math.atan2(-vz, vx), 0)
         return dummy
       }
-      poseOnPath(dummy, P, s, P.laneAt(s) * dir * m, wb, dir); return dummy
+      poseOnPath(dummy, P, s, (P.laneAt(s) * m + off) * dir, wb, dir); return dummy
     }
     const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
     // a turn: from where it is now to (P2, s2, dir2): round to face the other way, a three-point turn (threePoint);
@@ -1180,7 +1186,7 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
               }
               // (out passing it goes through a red light rather than stop in the other lane)
               if (!(v.ov > .05) && !(v.boss > 0)) for (const X of lights.onPath(P)) {
-                const d = (X.s - v.dir * (X.light.stop + DH) - v.s) * v.dir
+                const d = (X.s - v.dir * (X.light.stop + LIGHT_BACK + DH) - v.s) * v.dir
                 if (d > -1 && d < 40 && lights.stop(X.light, X.phase(v.dir), d)) { const g = clamp((d - .3) / 14, 0, 1); if (g < follow) { follow = g; why = true; rs = 'light' } }
                 else if (d > -1 && d < 30 && !roomPast(P, X, v.dir, DH, v)) { const g = clamp((d - .3) / 14, 0, 1); if (g < follow) { follow = g; why = true; rs = 'box'; by = roomBy } }
               }
@@ -1253,7 +1259,9 @@ export function buildVehicles(L, scene, infra, rail, emit, hooks) {
           } else if (v.dockStage === 2) {
             o.position.set(dockPose.x, dockPose.y, dockPose.z); o.rotation.set(0, dockPose.yaw, 0)
           } else {
-            const T = target(v.P, v.s, v.dir, passLane(v, still ? 0 : dt))
+            // (queued for a tip on the road: pulled over onto the verge, so the traffic behind it can get by)
+            v.pull = clamp((v.pull || 0) + (v.tipQ && v.P.ids[v.P.index(v.s)] !== 'field' ? 1 : -1) * (still ? 1 : dt / PULL_T), 0, 1)
+            const T = target(v.P, v.s, v.dir, passLane(v, still ? 0 : dt), PULL * smooth(0, 1, v.pull))
             if (v.fresh) { o.position.copy(T.position); o.rotation.copy(T.rotation); v.fresh = false }
             else {
               o.position.lerp(T.position, k)

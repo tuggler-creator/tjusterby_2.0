@@ -90,7 +90,9 @@ export function buildRoads(L, scene) {
       return [i, d]
     }
     const lenOf = (from, step) => { let d = 0, i = from; while (pts[i + step] && ids[i + step] === ids[from]) { d += Math.hypot(pts[i + step][0] - pts[i][0], pts[i + step][1] - pts[i][1]); i += step } return d }
-    const r = Math.min(FILLET, lenOf(j - 1, -1) / 2, lenOf(j, 1) / 2)
+    // (wider round a sharp turn: by up to half again as it turns back on itself, so the truck keeps to its lane through it)
+    const turnCos = (() => { const P0 = pts[Math.max(0, j - 3)], P2 = pts[Math.min(pts.length - 1, j + 2)], ux = C[0] - P0[0], uz = C[1] - P0[1], vx = P2[0] - N[0], vz = P2[1] - N[1]; return (ux * vx + uz * vz) / ((Math.hypot(ux, uz) * Math.hypot(vx, vz)) || 1) })()
+    const r = Math.min(FILLET * (1 + .5 * Math.max(0, -turnCos)), lenOf(j - 1, -1) / 2, lenOf(j, 1) / 2)
     if (r < 1.5) return
     const [a] = walk(j - 1, -1, -1, r), [b] = walk(j, 1, pts.length, r)
     const A = pts[a], B = pts[b]
@@ -99,7 +101,8 @@ export function buildRoads(L, scene) {
     if (lu < .5 || lv < .5 || cos > .985) return
     // (round a hairpin, or a short tight curve, the lane closes in towards the middle at its apex: offset further than
     // the curve's radius there, it would loop)
-    const rho = Math.min(lu, lv) * (1 + cos) * .5, keep = Math.min(clamp((cos + .7) / .7, 0, 1), rho / (Math.max(Math.abs(lane[a]), Math.abs(lane[b])) + .4))
+    // (only past 120°: at an ordinary sharp corner it keeps its lane, not swinging in across the middle of the road)
+    const rho = Math.min(lu, lv) * (1 + cos) * .5, keep = Math.min(clamp((cos + 1) / .5, 0, 1), rho / (Math.max(Math.abs(lane[a]), Math.abs(lane[b])) + .4))
     const m = Math.max(3, Math.ceil((lu + lv) / 1)), arc = [], aLane = [], aIds = []
     for (let i = 1; i < m; i++) {
       const t = i / m, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t
@@ -113,11 +116,15 @@ export function buildRoads(L, scene) {
     const i = P.index(s), j = Math.min(i + 1, P.n - 1), d = P.s[j] - P.s[i]
     return d > 0 ? lerp(lane[i], lane[j], clamp((s - P.s[i]) / d, 0, 1)) : lane[i]
   }
+  // the lane a road's traffic keeps to (roadgraph.js TYPES: the cars drive it in traffic.js): a piece given the ordinary
+  // road lane (ROAD_LANE) drives its own road's, so the fleets share one line with the cars wherever they go
+  const ROAD_LANE = 1.3, laneOn = (id, ln) => ln === ROAD_LANE ? L.net?.graph?.roads?.[id]?.lane ?? ln : ln
   const route = (pieces) => {
     const pts = [], lane = [], ids = []
     // ln: the lane offset (or a function of the point: the buses into a stop's bay and out); from / to: a lane to ease in
     // from at the piece's start, or out to at its end
-    for (const [id, a, b, ln, from, to] of pieces) {
+    for (const [id, a, b, ln0, from, to] of pieces) {
+      const ln = id === 'e18' ? ln0 : laneOn(id, ln0)
       // 'field': a straight haul track from a to b, off the roads (to a building site)
       // a.pts: explicit points
       let P = a?.pts ?? (id === 'field' ? track(a, b) : a ? slicePolyline(out[id], a, b) : out[id])
@@ -394,8 +401,8 @@ export function buildRoads(L, scene) {
         [['r18', edgeOf('r18'), r16r18, 1.3], ['r16', r16r18, r3r16, 1.3], ['r3', r3r16, r0r3, 1.3], ['r0', r0r3, r0r4, 1.3]]],
     ]
     // indicators: right off each roundabout, left into the station, right out of it onto Lovisavägen; giving way
-    // across the road on the way in and to the traffic on the way out; one at a time at the platform (zone, zoneEnd: the
-    // next bus waits in the station's entrance, a bus length short of the platform, until the one there has pulled away
+    // across the road on the way in and to the traffic on the way out; two at a time at the platform (zone, zoneEnd, zoneRoom:
+    // the second pulls up behind the one at the stop; the next waits in the station's entrance until one has pulled away
     // past the platform's end)
     const ringBlink = P => P.ids.forEach((id, i) => { if (id === 'ring' && P.ids[i + 1] !== 'ring') P.blink.push([P.s[i] - 6, P.s[i] + 2, 1]) })
     routes.buss = []; routes.bussHem = []
@@ -408,7 +415,7 @@ export function buildRoads(L, scene) {
       B.blink.push([lotIn - 30, lotIn + 8, -1])
       P.giveWay = [[lotOut - 5, ...outRoad]]
       B.giveWay = [[lotIn - 1, ...inRoad]]
-      B.zone = B.len - 14
+      B.zone = B.len - 14; B.zoneRoom = 2
       P.zoneEnd = 12
       routes.buss.push(P); routes.bussHem.push(B)
     }

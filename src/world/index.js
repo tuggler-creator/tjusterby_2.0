@@ -1020,6 +1020,12 @@ export async function createWorld(container, hooks, opts = {}) {
       })
     },
     debugLogClear() { tlog.clear() },
+    // (for scripts: the stress tests) every junction's numbers since the log started, with its name and kind, all the
+    // events kept and the samples
+    debugReport() {
+      nameJunctions()
+      return { span: tlog.span, nodes: tlog.hotspots(Infinity).map(h => ({ ...h, name: named.find(n => n.id === h.node)?.name ?? '', kind: named.find(n => n.id === h.node)?.kind ?? '' })), events: tlog.events, samples: tlog.samples, junctions: named.map(n => ({ id: n.id, name: n.name, kind: n.kind, x: Math.round(n.x), z: Math.round(n.z) })) }
+    },
     // a picture of the map as it is on screen, for the traffic log (main.js saves it beside the log): the view rendered
     // now, with the labels over it (HTML: the vehicles' ids and the junctions' K tags in debug mode, the place names)
     // drawn in, at most maxW wide; a JPEG data URL

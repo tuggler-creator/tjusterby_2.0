@@ -78,7 +78,7 @@ Three layers, with data flowing one way:
      The model's tipper is its own group (`userData.bed`, hinged at its back) with the load in it (`userData.load`): a truck
      drives out loaded, turns round at the end (`turn`: a three-point turn, `threePoint`, where there is room for one, else a
      swing round), tips (`TIP`; its hazard lights and the roof beacon flash while it turns round loaded and tips,
-     `userData.hazard`, `addHazards`); one at a time at a tip: the next waits on the road before the spur's turn-off (`qOf`), its hazards on,
+     `userData.hazard`, `addHazards`); one at a time at a tip: the next waits on the road before the spur's turn-off (`qOf`), its hazards on, pulled over onto the verge (`v.pull`, `PULL`) so the traffic behind it can get by,
      until the one there is out of the spur, and queued ones go in turn (`tipBusy`, `v.tipQ`, `v.qAt`) and drives home empty to load up (`LOADING`). It slows on
      bends and keeps `GAP` behind the truck in front, and a route change mid-trip (`reroute`) turns it back to where the new
      path branches off (`prefix`): every path in `roam` starts at home. A path without a way home of its own (`P.hem`) is
@@ -423,8 +423,8 @@ does.
 The buses (`routes.buss` out, `bussHem` back: one line to each bus, in the order bought, `LINES` in infra.js) set off from
 Borgå busstation (`BUS_ST`, `SITES.busSt`, `busStAt` in land.js; drawn by `busStation` in sites.js), right out onto Lovisavägen
 (r4) into town and along the old Helsinki road (r0), and each drives out to a road that leaves the board (edgeOut) and back the
-same way (edgeIn), left into the station to its platform, where it stands (`park`) before the next trip (one at a time,
-`zone` on the way in, `zoneEnd` on the way out). The lines: Hagalund (r1 past Tjusterby's stop, r10), Helsingfors (the E18 west by
+same way (edgeIn), left into the station to its platform, where it stands (`park`) before the next trip (two at a time,
+`zone` on the way in, `zoneEnd` on the way out, `zoneRoom` 2: the second pulls up behind the one at the stop). The lines: Hagalund (r1 past Tjusterby's stop, r10), Helsingfors (the E18 west by
 Kungsporten's ramp8, home by ramp6), Mäntsälä (r6), Pellinge (r3), Kotka (the E18 north-east by ramp5, home by ramp7), Emsalö
 (r7), Box (r0 west) and Seitlax (r3, r16, r18). Roundabouts are driven as the cars do (`kp`, `ringWay` in infra.js).
 At Tjusterby's stop (`BUS_STOP` in land.js: a road and a point by it; `L.stops` shapes it: `at(u)` along the road, `frame`, and a
@@ -449,7 +449,8 @@ until a route sets one). Turning loops (`L.loops`, `turnLoop` in
 sites.js, `loopIn`/`loopOut`/`loopWays` in infra.js) are left for Lovisa's rubbish trucks at Valkom.
 Traffic lights (`lights.js`, the map's `lights`: [through road, other road] pairs) stand at the big junctions on r0 and r1: a
 post at each way in at its stop line (`light.stop`: where the cars stop, traffic.js `BOX`; the post just ahead of a
-waiting car's front), and a two-phase cycle (the through road, then the other). The cars stop at red
+waiting car's front; a truck or bus waits `LIGHT_BACK` (vehicles.js) further back, so one turning in from the road across
+can swing round its front), and a two-phase cycle (the through road, then the other). The cars stop at red
 in `junction` (`c.lit`), and the player's fleets too (`lights.onPath`: where a route passes each, and its phase either way).
 The cycle itself is `signal.js` (no three.js; tests/signal.test.js): each light keeps its own clock (`light.sig`), and the
 all-red before a green is held while anyone is still in the junction box (`boxBusy` in vehicles.js, up to `HOLD_MAX`), so
@@ -472,8 +473,12 @@ Nobody drives through anybody to get on (`givesUp`): only a true deadlock, a rin
 way to the ring (`ringYield`: they stop at its edge while anything on it is at or coming round to where they join; `ringRuns`
 finds a path's 'ring' pieces). On the E18 a truck's lanes are laid out in place in its path (infra.js `route`), so a ramp's end
 joins its merge lane directly. Where a route turns from one road, ramp or haul track onto another, `route` rounds the
-corner (`fillet`: a curve through it, up to `FILLET` either side, the lane drawn in towards the middle round a hairpin),
-so a truck swings round a turn and never pivots on a junction's corner point.
+corner (`fillet`: a curve through it, up to `FILLET` either side and wider round a sharp turn, the lane drawn in towards
+the middle only round a hairpin, past 120°), so a truck swings round a turn in its own lane and never pivots on a junction's
+corner point. A road piece given the ordinary lane (`ROAD_LANE`, 1.3) drives that road's own (`laneOn`: the road graph's
+`lane`, roadgraph.js `TYPES`, the one the cars keep to), so on the roads every vehicle shares one line, and the fleets leave
+it only for their own stops, yards, tips and sites. On the E18 the trucks and buses keep to the outer lane and the cars to
+the inner one, so the cars don't queue behind them.
 A roundabout's ring pieces (`ringWay`) start and end in the lane (`LANE` right of the centre line), and `laneAt` is drawn
 straight from one point's lane to the next's, so a path's way onto or off a ring keeps to its side. Those pieces and the E18's
 (`LAID`) are not smoothed into the road beside them.
@@ -538,6 +543,9 @@ with instructions for whoever reads it, then `details`: that text, the vehicle o
 only what is blocked: the junctions where something got stuck and those in `focus` (the one followed, the one the camera
 looks at), the vehicles stuck now with what holds them up and the head of their queue (`stuckNow`), those held at those
 junctions, the one followed, and their routes, reasons and events, with the last samples), "Nollställ" starts it again.
+For a script stress-testing the junctions (debug mode on, `prefs.debugStress` 1–3, `world.noRender` to run the traffic
+without drawing it) `world.debugReport()` (dev only) returns the whole log instead: every junction that held anyone (`nodes`,
+with name and kind), all events, the samples and every named junction's place.
 A click on a junction's K label (or near its middle, with no vehicle there) follows the junction (`crossProxy`,
 `followJunction`): the readout shows its lights and who waits there, longest first (`crossInfo`, `jamLog.heldAt`,
 debug.js `crossLines`). Zoomed in (the camera within `TAG_ZOOM`), every vehicle near what the camera looks at wears its id
@@ -579,6 +587,14 @@ model's, and the background cars draw their front lamps in instanced meshes, one
 dims to parking lights (`c.pk`, `parkFade`, `PARK`): its beam goes out (the instanced beam's tint, or `headlights`'s
 `park`) and its lamps switch to `MAT.lampPark`/`MAT.ledLampPark`, lit at `PARK.glass` of their full night glow.
 
+## Cinematics
+
+`cinematics/` holds films made apart from the game, not linked from it yet. `cinematics/intro/` is the intro: its
+own three.js scene with its own, more detailed models, textures and synthesised sound, nothing imported from `src/`.
+Like the game, its logic (`lib/`: timeline, road, cameras, sky, sound) has no DOM or three.js and is tested in
+`cinematics/intro/tests/`; `render.js` renders it to a video through headless Chromium and ffmpeg. Its README
+describes the film, the commands and the files. The song it plays is never in the repository.
+
 ## The asset editor
 
 `editor.html` (on the dev server only: `bun run dev`, then `/editor.html`; the build leaves it out) edits the vehicle
@@ -618,8 +634,58 @@ A new map at 1 unit = 1 metre is being built beside the board, from real map dat
 - `scripts/mapimport/` is the import's own logic, also without IO: `geom.js` (simplify, clip, split at the tile grid, join ways into rings, the sea from coastlines: land on the left, water on the right), `build.js` (`buildTiles`: OpenStreetMap elements to tiles; `classify` for roads, `areaKind` for areas), `roadheight.js` (every road point gets a height: on the ground, bridges as level decks lifted clear of what they cross, embankments up to them no steeper than `GRADE`), `height.js` (Copernicus is a surface model, so the lowest of each neighbourhood is taken and blurred) and `overview.js` (the picture and a PNG writer).
 - A tile holds its roads (split at junctions and at the tile borders, each with its two node ids, class, name in Swedish where there is one, flags, lanes and points `[x, z, y]`), buildings (footprint, floors, kind, name), areas by kind (polygons of rings filled by the even-odd rule: `sea`, `tide` for inland water at sea level, `lake`, `forest`, `farm`, `res`, …) and lines (`rail`, `river`, `pier`, `runway`). Tiles that are only open sea are listed in the meta and not written.
 - `tests/mapimport.test.js` and `tests/mapground.test.js` cover all of it on small made-up maps.
-- `src/world2/` is the world that draws it, opened with `?map=ny` (`main.js` picks `world2/index.js` over `world/index.js`; methods it does not have yet answer with a no-op). From far away the board is one coarse mesh with `overview.png` on it; closer in, `tiles.js` loads the 1 km tiles round the point the camera looks at (`showRadius`), one a frame, and each layer adds its part to a tile's group: `terrain.js` (ground mesh from the height grid and shore field, a texture painted from the tile's areas, a water sheet), `roads.js`, `buildings.js` and `trees.js`. The coarse mesh is cut away where a tile is shown.
+- `src/world2/` is the world that draws it, opened with `?map=ny1` (`main.js` picks `world2/index.js` over `world/index.js`; methods it does not have yet answer with a no-op). From far away the board is one coarse mesh with `overview.png` on it; closer in, `tiles.js` loads the 1 km tiles round the point the camera looks at (`showRadius`), one a frame, and each layer adds its part to a tile's group: `terrain.js` (ground mesh from the height grid and shore field, a texture painted from the tile's areas, a water sheet), `roads.js`, `buildings.js` and `trees.js`. The coarse mesh is cut away where a tile is shown.
 - The layers' shapes are plain arrays made in `src/map/`, testable without three.js: `roadshape.js` (`specOf`: a road's width, surface and lines from its class, lanes and flags; `tileNet`: a tile's segments and the neighbours' that meet them as a small network for `world/roadgeom.js`, which takes a per-segment width `w` and an adjacency index `N.at`; `tileRoads`: asphalt, painted lines, embankments and bridge sides), `buildshape.js` (`lookOf`: shed, house, block, hall, shop, tank, church or public from the kind, the size and the land; gabled roofs on near-rectangles, flat roofs by ear clipping) and `treeplace.js` (`tileTrees`: a steady, evenly thinning list of spruce, pine and birch off the roads, buildings and water; `treeShare`: how many a far tile draws). `tests/mapshape.test.js` covers them.
+
+## The simplified map at 1:6 (being built, issue #136)
+
+A second map from the same real data, made to play on rather than to be exact: the real place, but the game's own roads,
+houses and trees at the game's size on it, about six times bigger than at true scale. Opened with `?map=ny` (`main.js`
+picks `simple/index.js`; methods it does not have yet answer with a no-op). Until it has everything the board has, the
+board stays the game's map.
+
+- Scale (`src/simple/frame.js`): `K` = 8 m of the real map to a unit, while the models keep the old board's size (about
+  1.35 m to a unit), so `RATIO` ≈ 6. Heights are drawn at `VZ` = 2 times the map's own scale (`hUnits`). The boards are
+  the realistic map's (`src/map/frame.js` `BOARDS`) divided by `K`.
+- `scripts/simplemap.js [main|lovisa]` (Bun) builds it from what `scripts/osm-import.js` left (the OpenStreetMap cache
+  and `public/map/<board>/`'s tiles: run that first) and the National Land Survey of Finland's 2 m elevation model
+  (bare earth, 6 by 6 km GeoTIFF sheets from the kapsi.fi mirror, cached in `scripts/.dem-cache/2m/`, git-ignored;
+  `scripts/simplemap/dem.js` names the sheets and samples them every 0.625 units, 5 m, each sample the weighted mean of
+  the 3 x 3 pixels round it). It writes `public/map/simple-<board>/`: `meta.json`, `roads.json` (the
+  road network in the game's own format, `world/roadgraph.js`), `height.bin` (that grid as Int16 centi-units, each
+  row as differences from the one above, deflated; kept as Int16 in the game too), `water.bin` (each lake's and river's
+  level, a pixel to a unit, Int16 centi-units, deflated), `ground.png` (the kind of ground, a pixel to a unit, as an index
+  into `src/simple/paint.js` `KINDS` in its red channel), `houses.json` and `places.json`. Committed; never edit by hand.
+- The import's logic, without IO, in `scripts/simplemap/`: `roads.js` (`buildNetwork`: picks the prominent roads (every
+  tertiary road and up, the lesser ones only when their name runs far, and the ones the game names), joins them at
+  OpenStreetMap's shared nodes, makes each roundabout one ring node, pulls a divided road's two carriageways onto one
+  two-way road between them, takes the motorway's ramps out (the game builds its own), merges close nodes, drops
+  duplicate and short dead-end pieces, thins parallel lesser roads, merges junctions closer than 8 units, spreads arms
+  that meet too sharply, joins pieces end to end and smooths them), `net.js` (`writeNet`: heights from the ground,
+  bridges over water (at the water's own level: `heightsOf` takes `env.waterY` as a function too) and where OpenStreetMap
+  had them, a junction by a bridge raised to its ramp, then the ramps with `roadgraph.js buildRoad`), `land.js` (the
+  picture of kinds, the water and the sea, the height grid: banks over the water beside them, a bed under all water),
+  `water.js` (each lake's and river's level from the model, which lays them flat at their surface; the shore as a
+  smoothed distance field so it runs smooth between pixels), `houses.js` (`pickHouses`: about one
+  real building in fifteen, the bigger first, each as one of the game's houses with room round it, off the roads,
+  within a short drive of one, its long side along the road), `places.js` (the old board's place names where
+  OpenStreetMap has them, the refinery's tanks from the real ones) and `png.js`.
+- `src/simple/` draws it: `index.js` (the world: camera, lights, the frame loop), `terrain.js` (the ground in 128-unit
+  chunks, each as fine as its distance asks, half a unit close by, `lod.js`; seams share their normals; the picture looked up a little off
+  its place by noise so its pixels do not show), `paint.js` (the kinds' colours, in the old board's palette, and the
+  sea bed by its depth), `ground.js` (`groundY`: the ground cut and filled to a road's bed; `groundAt`: to every road near at once, the most
+  any raises it less the most any lowers it, never above a road over it, so it runs smooth where roads meet or run side
+  by side at different heights; a bridge's deck, more than `FILL` over the natural ground, leaves the ground under it
+  be; `wetness`: the water smoothed across its shore, so the ground is never filled into a lake or river), `land.js`
+  (`groundOf`: the ground and how far a road is, as the game reads them), `water.js` (one sheet of water over the lakes and rivers at their
+  levels; the sea is a plane at 0), `land.js` (the land as
+  `world/roadmesh.js` asks for it), `roads.js` (the game's own road layer, its meshes merged by area), `forest.js` and
+  `nature.js` (trees planted chunk by chunk round the point looked at, each kind one instanced mesh; the houses),
+  `places.js` (the cathedral, Kungsporten's stores and the Sköldvik refinery from `src/assets/buildings/`). Place names use
+  the old board's overlay. `world/geo.js` `setBoard` sets the board's rectangle for the road code before anything is
+  built.
+- `tests/simplemap.test.js` covers the frame, the sheets, the road builder on made-up ways, the ground under roads,
+  the houses, trees and tanks, and checks the network written for the main board (two-way, joined, no sharp junctions).
 
 Adding a building or project usually touches all three layers: the entry in `game.js`, its panel
 text and possibly `worldState()` in `main.js`, and its model and `sync` handling (or a beacon site

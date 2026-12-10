@@ -515,7 +515,9 @@ export function heightsOf(line, env, y0, y1, over = []) {
   // a bridge over water: its deck well over the water, ramping down at about 1 in 7
   const lift = new Array(n).fill(-Infinity)
   const bump = (sc, top, flat) => { for (let i = 0; i < n; i++) lift[i] = Math.max(lift[i], top - Math.max(0, Math.abs(s[i] - sc) - flat) / 7) }
-  for (let i = 0; i < n; i++) if (env.water?.(line[i][0], line[i][1])) bump(s[i], (env.waterY ?? .55) + 3.6, 2)
+  // (env.waterY: the water's level, one for the whole board or waterY(x, z) where it differs, as on the simplified map)
+  const wy = (x, z) => typeof env.waterY === 'function' ? env.waterY(x, z) : env.waterY ?? .55
+  for (let i = 0; i < n; i++) if (env.water?.(line[i][0], line[i][1])) bump(s[i], wy(line[i][0], line[i][1]) + 3.6, 2)
   for (const [sc, y] of over) bump(sc, y + 6.8, 6)
   const raw = g.map((v, i) => Math.max(v, lift[i]))
   // smoothed along the road

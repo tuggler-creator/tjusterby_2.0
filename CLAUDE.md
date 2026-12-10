@@ -123,7 +123,8 @@ bun scripts/model-import.js <tinker.obj> <obj.mtl> --name <n> --length <units>  
 bun run build                      # production build into dist/
 bun run preview                    # serve the build
 bun run sim [clicks/s] [ostbanan|googol]   # headless playthrough, prints a timeline of purchases
-bun test                           # the headless tests in tests/
+bun test                           # the headless tests in tests/ (and cinematics/intro/tests/)
+bun cinematics/intro/render.js --song <file>   # render the intro cinematic to a video (see its README)
 ```
 
 There is no linter. `bun test` runs the tests, and `bun run sim` is how balance changes are checked: both routes

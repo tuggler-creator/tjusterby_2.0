@@ -88,6 +88,8 @@ tjusterby/
 │       ├── particles.js            # Rök, damm och partikeleffekter
 │       ├── overlay.js              # HTML-etiketter och popup-siffror över kartan
 │       └── kit.js                  # Hjälpfunktioner för 3D-modellering
+├── cinematics/
+│   └── intro/                      # Introfilmen (fristående three.js-film, inte i spelet än)
 ├── scripts/
 │   ├── sim.js                      # Simulator för spelbalans och tempo
 │   └── osm-import.py               # Importerar kartdata från OpenStreetMap

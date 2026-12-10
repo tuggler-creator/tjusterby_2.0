@@ -28,7 +28,7 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 // developer mode: endless resources (devFill), saved apart from the real game, which it leaves alone. On with ?dev in the
 // URL (the Utvecklarläge switch in Inställningar adds or removes ?dev and reloads into the other save)
 const PREFS = 'tjusterby-3d-prefs'
-const NEW_MAP = new URLSearchParams(location.search).get('map') === 'ny'
+const MAP_Q = new URLSearchParams(location.search).get('map')
 const DEV = new URLSearchParams(location.search).has('dev')
 const SAVE = DEV ? 'tjusterby-idle-v2-dev' : 'tjusterby-idle-v2'
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE)) } catch { return null } }
@@ -712,8 +712,9 @@ async function boot() {
   // what the player has done to the roads (S.roads, a list of actions by board): replayed on each board as it is built
   const plans = S.roads || {}
   try {
-    // ?map=ny: the realistic-scale map being built in src/world2/ (issue #89), in place of the board
-    const { createWorld } = NEW_MAP ? await import('./world2/index.js') : await import('./world/index.js')
+    // ?map=ny: the simplified real map at about 1:6 in src/simple/ (issue #136); ?map=ny1: the realistic-scale map in
+    // src/world2/ (issue #89); otherwise the board
+    const { createWorld } = MAP_Q === 'ny' ? await import('./simple/index.js') : MAP_Q === 'ny1' ? await import('./world2/index.js') : await import('./world/index.js')
     world = await createWorld($('#mapbox'), {
       tripText,
       tip,
