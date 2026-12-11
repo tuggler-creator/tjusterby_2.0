@@ -24,8 +24,9 @@ export function pointOn(r, s) {
 
 // G: the traffic graph (world/roadgraph.js net.graph: nodes, each with its streets m [{ id, s }], and roads by id, each
 // with its line, s, len). ok(road): the streets the trucks may take (not the motorway: it is joined to the rest only by
-// its ramps, which the graph leaves out). Returns { snap, way }.
-export function planner(G, { ok = r => r.kind !== 'e18' } = {}) {
+// its ramps, which the graph leaves out). weight(id): how much a unit along that street costs (1: as long as it is; more
+// keeps the way off it where another does, smallStreets). Returns { snap, way }.
+export function planner(G, { ok = r => r.kind !== 'e18', weight = () => 1 } = {}) {
   const roads = Object.values(G.roads).filter(ok)
   const usable = new Set(roads.map(r => r.id))
   // each junction's streets, and each street's junctions in order along it
@@ -65,8 +66,8 @@ export function planner(G, { ok = r => r.kind !== 'e18' } = {}) {
     // a search over the junctions (by index; -1 is b itself), each reached at a cost and from a step
     const cost = new Map(), prev = new Map(), open = []
     const push = (k, c, step) => { if (c < (cost.get(k) ?? Infinity)) { cost.set(k, c); prev.set(k, step); open.push([c, k]) } }
-    for (const j of at.get(a.id)) push(j.k, Math.abs(j.s - a.s), { id: a.id, s0: a.s, s1: j.s, from: null })
-    if (a.id === b.id) push(-1, Math.abs(b.s - a.s), { id: a.id, s0: a.s, s1: b.s, from: null })
+    for (const j of at.get(a.id)) push(j.k, Math.abs(j.s - a.s) * weight(a.id), { id: a.id, s0: a.s, s1: j.s, from: null })
+    if (a.id === b.id) push(-1, Math.abs(b.s - a.s) * weight(a.id), { id: a.id, s0: a.s, s1: b.s, from: null })
     while (open.length) {
       open.sort((p, q) => q[0] - p[0])
       const [c, k] = open.pop()
@@ -77,8 +78,9 @@ export function planner(G, { ok = r => r.kind !== 'e18' } = {}) {
         if (!usable.has(m.id)) continue
         // (round a roundabout, the way on costs half its ring)
         const turn = n.ring ? Math.PI * ((n.ring.ro + n.ring.ri) / 2) * .5 : 0
-        for (const j of at.get(m.id)) if (j.k !== k) push(j.k, c + turn + Math.abs(j.s - m.s), { id: m.id, s0: m.s, s1: j.s, from: k })
-        if (m.id === b.id) push(-1, c + turn + Math.abs(b.s - m.s), { id: m.id, s0: m.s, s1: b.s, from: k })
+        const w = weight(m.id)
+        for (const j of at.get(m.id)) if (j.k !== k) push(j.k, c + turn + Math.abs(j.s - m.s) * w, { id: m.id, s0: m.s, s1: j.s, from: k })
+        if (m.id === b.id) push(-1, c + turn + Math.abs(b.s - m.s) * w, { id: m.id, s0: m.s, s1: b.s, from: k })
       }
     }
     if (!prev.has(-1)) return null
@@ -138,3 +140,19 @@ export function spurNear(P, x, z, { to = null, len = 16, w = 5, clear, reach = 1
 
 // whether s along street id is within gap of a junction on it (a roundabout's: of its ring)
 export const nearJunction = (P, id, s, gap) => !!P.junctions?.(id).some(j => Math.abs(j.s - s) < gap + j.r)
+
+// For the trucks and buses (planner's weight): the small streets, by OpenStreetMap's class (a farm road, a residential
+// street, one with none), cost SMALL_COST times their length, so a big vehicle keeps to the main roads and takes a small
+// one only where it must (its own yard's road, the last way in). roads: the streets ({ id, segs }), N: the network.
+export const SMALL_CLS = ['unclassified', 'residential', 'service', 'track', 'living_street']
+export const SMALL_COST = 4
+export function smallStreets(roads, N) {
+  const w = new Map()
+  for (const r of roads) {
+    const cls = r.segs?.map(id => N.segs[id]?.cls).filter(Boolean) ?? []
+    // (a lot's own road, with no class, is as small; the motorway and its ramps aside)
+    const small = cls.length ? cls.every(c => SMALL_CLS.includes(c)) : r.kind !== 'e18' && r.kind !== 'ramp'
+    w.set(r.id, small ? SMALL_COST : 1)
+  }
+  return id => w.get(id) ?? 1
+}

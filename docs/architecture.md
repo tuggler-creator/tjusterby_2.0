@@ -829,6 +829,10 @@ until they are removed; `?map=ny` still opens this one. The old board's roads (`
 - The tankers and dump trucks (issue #142): the board writes each route by hand, street by street (`world/infra.js`);
   here `ways.js` `planner` finds the shortest way along the streets through the traffic graph, round the roundabouts
   on it, snapping a point to the nearest street that is joined to the rest (not the motorway, which only its ramps join).
+  The trucks and buses keep to the main roads: its `weight` (`smallStreets`) makes a small street (OpenStreetMap's
+  unclassified, residential and the like, or a lot's road with no class) cost `SMALL_COST` (4) times its length, so it
+  is taken only where it must be (a yard's own road, the last way in), never as a shortcut (the tankers once ran down
+  Drägsby gårds väg).
   `fleet.js` `fleetRoutes` builds the routes `world/vehicles.js` reads (`infra.routes`) with the board's own route
   builder, `world/infra.js` `routeKit`: the tankers out of Kullo depot's lot to the Snigel station and back, or off the
   board towards Kotka (the street end nearest the north-east corner); the dump trucks from Box Schakt's yard to the four
@@ -884,15 +888,25 @@ until they are removed; `?map=ny` still opens this one. The old board's roads (`
   the board's timings on the longer way). `fishSpot` moves the fishing spot (`fishspot.js` `FISH_SPOT`) to the
   water near where the board has it, about as far out as there. The boats keep to the sea south of where the board has
   them (`buildBoats` `z0`, more of them), and the gulls fly where the board has them (`buildGulls`'s `at`).
+- The ground under the game's places (`level.js`): the new map has no pads of its own (land.js `MAIN.pads` is the
+  board's), so `padsOf` makes one per footprint (game.js `gameFootprints`; a place's parts, `PAD_GROUP`, share one) and
+  `levelPads` levels each flat at a low quantile of the ground over it (cut into a slope rather than built up on a
+  shelf), easing back over `padBlend(r)`. Water keeps its own ground and counts for nothing, so a place by the shore is
+  levelled on its dry part. It wraps `natural`, so the roads, houses and everything after stand on it.
 - The car parks (issue #152, `lots.js`): the board's lots (`land.js` `KUNGS_LOT`, `SNIGEL_PUMPS`, `HAX_GARAGE` and the
   raggare's `KUNGS_MEET`, `SNIGEL_MEET`) each hang off the dead end of a road of their own (`SPURS`). `fitSite`
   first moves and turns Snigel and Hax Bil & Plåt to the nearest pose where their lot lies on no street, water or
   slope and their road, straight out the way the board's runs, meets a street square on and clear of its junctions:
   the road keeps `JUNCTION_CLEAR` (18) from every street's end all the way out, since a roundabout's ring is not yet
-  among the points and its middle would look like open ground (Snigel's road once ran across K194's ring) (Kungsporten stays with its stores, which the import placed, turned `kungsA` with them). Biltema is fitted the same
+  among the points and its middle would look like open ground (Snigel's road once ran across K194's ring). A spur with
+  `ring` (Snigel) is instead an arm of the roundabout nearest it (`ringNear`, `fitRing`: out of the ring's widest gap,
+  at least 45 degrees from the other arms, its lot clear as fitSite's), laid from the ring's node and cut back under the
+  ring (`layRingArm`). Before any of it, `tuckRingArms` runs every road into a roundabout on to `RING_IN` under its ring:
+  the map's import stops them at the ring's edge, which left a sliver of ground between road and ring (Kungsporten stays with its stores, which the import placed, turned `kungsA` with them). Biltema is fitted the same
   way, with a road of its own (`Biltemas infart`) and no lot for the road cars: the import starts it just west of
   Kungsporten's stores, north of the E18 (`gamesites.js` `by`), and the dump trucks' coffee runs drive in along it. `layLots` lays each road on
-  the network before the streets are built from it, one at a time, so each lot is fitted with the roads before it on
+  the network before the streets are built from it (first on a copy, to fit the places; then the ground is levelled
+  under every game place where it now stands, `level.js`; then for real on that ground, nothing moved: `again`), one at a time, so each lot is fitted with the roads before it on
   the map; `parksOn` gives the map its `parks` and `meets` (`vehicles.js` reads `L.map.meets` where a map has its
   own) as copies of the board's lots on those roads. Kungsporten's lot is drawn by `towns.js` `kungsportenLot`, on
   the board and here; the houses and trees keep off the lots and their roads (`onLots`, `lotPoints`, `nearLots`).

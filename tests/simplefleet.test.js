@@ -2,7 +2,7 @@
 // spurs, and the depot and yard turned to face their street (src/simple/fleet.js).
 import { test, expect, describe } from 'bun:test'
 import { readFileSync, existsSync } from 'node:fs'
-import { nearOn, pointOn, planner, spurNear, spurFrom, JUNCTION_GAP } from '../src/simple/ways.js'
+import { nearOn, pointOn, planner, spurNear, spurFrom, JUNCTION_GAP, smallStreets, SMALL_COST } from '../src/simple/ways.js'
 import { faceStreets, gateTracks, placeDirt, besideLine, fitPad, haulTrack, RAIL_DIGS, RAIL_CLEAR, PAD } from '../src/simple/fleet.js'
 import { SITES, depotAt, schaktAt, DEPOT_LOT, SCHAKT_YARD, HAULS, TIPS, haulEnd } from '../src/world/land.js'
 
@@ -75,6 +75,19 @@ describe('the way along the streets', () => {
     expect(legs.map(l => l.ring ? 'ring' : l.id)).toEqual(['A', 'ring', 'E'])
     const ring = legs[1]
     expect(ring.from).toBe('A'); expect(ring.to).toBe('E')
+  })
+  test('round a costly street where another way is not much longer', () => {
+    // (C costs 6 times its length: from D near C's top to A near C's foot round by B, 500, beats down C, 620)
+    const W = planner(G, { weight: id => id === 'C' ? 6 : 1 })
+    expect(W.way({ id: 'D', s: 190 }, { id: 'A', s: 310 }).map(l => l.id)).toEqual(['D', 'B', 'A'])
+    // (but on to C itself, the way still ends on it)
+    expect(W.way({ id: 'A', s: 20 }, { id: 'C', s: 50 }).at(-1).id).toBe('C')
+  })
+  test('the small streets cost more, by their class', () => {
+    const N = { segs: { a: { cls: 'secondary' }, b: { cls: 'unclassified' }, c: { cls: 'residential' }, d: {}, e: { cls: 'tertiary' } } }
+    const w = smallStreets([{ id: 'big', segs: ['a'] }, { id: 'farm', segs: ['b'] }, { id: 'home', segs: ['c', 'b'] }, { id: 'lot', segs: ['d'] },
+      { id: 'mixed', segs: ['b', 'e'] }, { id: 'ramp1', kind: 'ramp', segs: ['d'] }], N)
+    expect(['big', 'farm', 'home', 'lot', 'mixed', 'ramp1', 'none'].map(w)).toEqual([1, SMALL_COST, SMALL_COST, SMALL_COST, 1, 1, 1])
   })
   test('none to a street the trucks may not take', () => {
     expect(P.way({ id: 'A', s: 0 }, { id: 'M', s: 10 })).toBe(null)
@@ -207,5 +220,16 @@ describe.if(existsSync(ROADS))('the main board', () => {
     // (each leg on a street the trucks may take, or round a roundabout)
     const ok = new Set(P.roads.map(r => r.id))
     for (const l of legs) expect(l.ring ? true : ok.has(l.id)).toBe(true)
+  })
+  test("the tankers keep to the main roads: Kullo åkeri to Snigel not by Drägsby gårds väg", async () => {
+    const { streetNet, streets } = await import('../src/world/roadgraph.js')
+    const N = JSON.parse(readFileSync(ROADS, 'utf8')), list = streets(N), net = streetNet(N, list)
+    const places = JSON.parse(readFileSync('public/map/simple-main/places.json', 'utf8'))
+    const ids = P => { const legs = P.way(P.snap(...places.game.depot), P.snap(1373, 330)); return legs.filter(l => !l.ring).map(l => l.id) }
+    // (by length alone the farm road is the shortcut; with the small streets dear it isn't taken)
+    expect(ids(planner(net.graph))).toContain('Drägsby gårds väg')
+    const way = ids(planner(net.graph, { weight: smallStreets(list, N) }))
+    expect(way).not.toContain('Drägsby gårds väg')
+    expect(way).toContain('Helsingforsvägen')
   })
 })

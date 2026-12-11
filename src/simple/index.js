@@ -13,7 +13,7 @@ import { createTerrain } from './terrain.js'
 import { buildWater } from './water.js'
 import { buildRoads } from './roads.js'
 import { groundOf } from './land.js'
-import { setRoadActions, actionsOf, replay } from '../world/roadgraph.js'
+import { setRoadActions, actionsOf, replay, cloneNet } from '../world/roadgraph.js'
 import { applyLive, createRoadTool } from '../world/roadtool.js'
 import { createForest, buildHouses } from './nature.js'
 import { plantChunk, houseGrid } from './forest.js'
@@ -31,7 +31,7 @@ import { buildVehicles } from '../world/vehicles.js'
 import { Path } from '../world/geo.js'
 import { pickLights } from './traffic.js'
 import { routeKit, dirtWorks, buildRail } from '../world/infra.js'
-import { planner } from './ways.js'
+import { planner, smallStreets } from './ways.js'
 import { faceStreets, gateTracks, placeDirt, fleetRoutes } from './fleet.js'
 import { placeStop, busRoutes } from './buses.js'
 import { BAY } from '../world/land.js'
@@ -46,7 +46,8 @@ import { buildFishing } from '../world/fishing.js'
 import { FISH_SPOT } from '../world/fishspot.js'
 import { pier as pierModel } from '../assets/buildings/refinery.js'
 import { seaSdf, harbour, fishSpot } from './sea.js'
-import { layAll, parksOn, nearLots, onLots, lotPoints } from './lots.js'
+import { levelPads, padsOf } from './level.js'
+import { layAll, parksOn, nearLots, onLots, lotPoints, tuckRingArms } from './lots.js'
 import { kungsportenLot } from '../world/towns.js'
 import { buildFlood, HAMMARS } from '../world/flood.js'
 import { buildGem, gemifyScene, inGem, stageView } from '../world/gem.js'
@@ -155,7 +156,8 @@ export async function createWorld(container, hooks, opts = {}) {
   // the airport's plot (airport.js): level, open and clear of streets, houses and water from the start, as on the board;
   // Sköldvik oil refinery (refinery.js): its footprints levelled to a graded industrial pad
   const refPlan = planRefinery()
-  const plot = levelPlot(ground0), refLevel = levelRefinery(plot.height, refPlan), natural = refLevel.height
+  const plot = levelPlot(ground0), refLevel = levelRefinery(plot.height, refPlan)
+  let natural = refLevel.height
   clearPlot(N)
   const wlev = B.wlev
   {
@@ -174,7 +176,13 @@ export async function createWorld(container, hooks, opts = {}) {
   // the board's car parks (lots.js): Snigel's and Hax's places fitted to the streets here (each lot clear of them, on
   // land, its road straight out to one), then each lot on a short road of its own, from its way in out to the street
   // (one by one: each fitted to the streets with the roads before it on them)
-  const laidLots = layAll(N, { rect: S, natural, water, game: places.game })
+  // (the roads into the roundabouts run on under their rings first: lots.js tuckRingArms)
+  tuckRingArms(N)
+  // (fitted first on a copy of the network: then the ground levelled under every place where it now stands, level.js,
+  // and the lots' roads laid for real on that ground, the places left where they were fitted)
+  const fitted = layAll(cloneNet(N), { rect: S, natural, water, game: places.game })
+  natural = levelPads(natural, padsOf(places.game, places.rooms), { water }).height
+  const laidLots = layAll(N, { rect: S, natural, water, game: places.game, again: fitted })
   // the player's roads (roadtool.js) replayed on the network as the map has it, its car parks' roads on it
   const roadEnv = { ground: natural, water, waterY }
   replay(N, actionsOf(ROAD_BOARD), roadEnv)
@@ -232,7 +240,8 @@ export async function createWorld(container, hooks, opts = {}) {
     L.keepOut = (x, z, pad = 0) => onPlot(x, z, pad) || onLots(x, z, pad) || refPlan.onRefinery(x, z, pad)
   }
   // the dump trucks' tips and haul tracks (fleet.js), on open ground off the streets; then the trees keep off them
-  const ways = planner(L.net.graph)
+  // (the trucks and buses keep to the main roads: ways.js smallStreets)
+  const ways = planner(L.net.graph, { weight: smallStreets(L.roads, N) })
   faceStreets(ways)
   // (open ground: no water within a couple of units, the narrowest brook included, no road, no house)
   const dry = (x, z) => ![[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([u, v]) => water(x + u, z + v))
